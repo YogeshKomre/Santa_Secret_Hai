@@ -56,13 +56,14 @@ create or replace function public.draw_secret_santa(p_employee_name text)
 returns table (giver_name text, receiver_name text, already_drawn boolean)
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_giver_id bigint;
   v_giver_name text;
   v_receiver_id bigint;
   v_receiver_name text;
+  v_remaining_givers bigint;
 begin
   -- Serialize draw requests so no two people can claim the same recipient.
   perform pg_advisory_xact_lock(8242026);
@@ -88,6 +89,14 @@ begin
     return;
   end if;
 
+  select count(*)
+    into v_remaining_givers
+  from public.secret_santa_employees e
+  where not exists (
+    select 1 from public.secret_santa_draws d
+    where d.giver_id = e.id
+  );
+
   select e.id, e.employee_name
     into v_receiver_id, v_receiver_name
   from public.secret_santa_employees e
@@ -95,6 +104,29 @@ begin
     and not exists (
       select 1 from public.secret_santa_draws d
       where d.receiver_id = e.id
+    )
+    -- Leave the final giver at least one remaining recipient other than themself.
+    and (
+      v_remaining_givers <> 2
+      or exists (
+        select 1
+        from public.secret_santa_employees next_giver
+        where next_giver.id <> v_giver_id
+          and not exists (
+            select 1 from public.secret_santa_draws d
+            where d.giver_id = next_giver.id
+          )
+          and exists (
+            select 1
+            from public.secret_santa_employees next_receiver
+            where next_receiver.id <> e.id
+              and next_receiver.id <> next_giver.id
+              and not exists (
+                select 1 from public.secret_santa_draws d
+                where d.receiver_id = next_receiver.id
+              )
+          )
+      )
     )
   order by random()
   limit 1;
@@ -113,6 +145,40 @@ $$;
 revoke all on function public.draw_secret_santa(text) from public;
 grant execute on function public.draw_secret_santa(text) to anon, authenticated;
 
+-- Read only the requesting employee's existing draw by the supplied roster name.
+-- This does not create a draw and does not prove the caller is that employee.
+create or replace function public.get_secret_santa_draw(p_employee_name text)
+returns table (giver_name text, receiver_name text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_giver_id bigint;
+  v_giver_name text;
+begin
+  select e.id, e.employee_name
+    into v_giver_id, v_giver_name
+  from public.secret_santa_employees e
+  where e.normalized_name = lower(trim(p_employee_name));
+
+  if v_giver_id is null then
+    raise exception 'Name not found. Choose a full name from the employee list.';
+  end if;
+
+  return query
+  select v_giver_name, r.employee_name
+  from public.secret_santa_draws d
+  join public.secret_santa_employees r on r.id = d.receiver_id
+  where d.giver_id = v_giver_id;
+end;
+$$;
+
+revoke all on function public.get_secret_santa_draw(text) from public;
+grant execute on function public.get_secret_santa_draw(text) to anon, authenticated;
+
 -- Optional: check progress in the Supabase SQL Editor (do not expose this query to participants).
 -- select count(*) as total_employees from public.secret_santa_employees;
 -- select count(*) as completed_draws from public.secret_santa_draws;
+-- Keep all administrative actions in the protected Supabase Dashboard; do not add
+-- public admin RPCs or expose the service_role key in the GitHub Pages client.
