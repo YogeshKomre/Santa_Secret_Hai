@@ -26,6 +26,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import urllib.error
           import urllib.request
 
           sql = open("Secret_Santa_Supabase_Database.sql", "r", encoding="utf-8").read()
@@ -39,6 +40,11 @@ jobs:
               },
               method="POST",
           )
-          with urllib.request.urlopen(request, timeout=120) as response:
-              print(response.read().decode("utf-8"))
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  print(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              body = error.read().decode("utf-8", errors="replace")
+              print(f"Supabase HTTP {error.code}: {body}")
+              raise
           PY
