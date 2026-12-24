@@ -161,4 +161,4 @@ const savedEmployee=localStorage.getItem(selectedEmployeeKey);
 if(savedEmployee&&names.includes(savedEmployee)){$("employee").value=savedEmployee;checkSelectedEmployee()}
 for(let i=0;i<38;i++){let f=document.createElement("span");f.className="flake";f.textContent=["❄","❅","✧"][i%3];f.style.left=Math.random()*100+"%";f.style.animationDuration=(6+Math.random()*10)+"s";f.style.animationDelay=(-Math.random()*14)+"s";f.style.fontSize=(10+Math.random()*17)+"px";$("snow").appendChild(f)}
 for(let i=0;i<22;i++){let b=document.createElement("span");b.className="bulb";$("lights").appendChild(b)}
-</script></body></html>
+</script></body></html> 
