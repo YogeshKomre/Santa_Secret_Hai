@@ -75,6 +75,11 @@ $$;
 drop function if exists public.draw_secret_santa(text);
 drop function if exists public.get_secret_santa_draw(text);
 
+-- Replace the PIN-enabled RPCs completely so rerunning this setup fixes stale
+-- or incorrectly-created overloads instead of leaving mixed function versions.
+drop function if exists public.draw_secret_santa(text, text);
+drop function if exists public.get_secret_santa_draw(text, text);
+
 -- Row-level security prevents direct table access from the public browser key.
 alter table public.secret_santa_employees enable row level security;
 alter table public.secret_santa_draws enable row level security;
@@ -222,6 +227,9 @@ $$;
 
 revoke all on function public.get_secret_santa_draw(text, text) from public;
 grant execute on function public.get_secret_santa_draw(text, text) to anon, authenticated;
+
+-- Ask PostgREST to reload its function schema cache after setup changes.
+notify pgrst, 'reload schema';
 
 -- Optional: check progress in the Supabase SQL Editor (do not expose this query to participants).
 -- select count(*) as total_employees from public.secret_santa_employees;

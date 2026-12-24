@@ -32,6 +32,7 @@ button:hover{transform:translateY(-2px)}button:disabled{opacity:.55;cursor:not-a
 #result{display:none;margin:18px auto 2px;padding:20px 12px;border-radius:16px;background:linear-gradient(135deg,#fff6d7,#f4d58a);color:#183d2d;box-shadow:0 8px 25px #0004}
 #result .label{font: bold 11px Arial;letter-spacing:3px;color:#8c3a22}#winner{font-size:clamp(30px,7vw,46px);font-weight:bold;margin:8px 0;color:#a21d28}#verse{font-size:18px;line-height:1.5;font-style:italic}
 #status{min-height:24px;color:#ffe7a1;font:13px Arial;margin-top:12px}
+#setupLink{display:none;margin:10px auto 0;width:max-content;color:#49240d;background:#ffe59a;border-radius:999px;padding:10px 16px;font:700 13px Arial;text-decoration:none}
 footer{text-align:center;color:#c8e8d5;font:12px Arial;padding:0 15px 25px;line-height:1.6}
 .confetti{position:fixed;top:-20px;z-index:9;pointer-events:none;animation:confetti 3s linear forwards}@keyframes confetti{to{transform:translateY(110vh) rotate(720deg);opacity:0}}
 @media(max-width:480px){.panel{padding:19px 14px}.panel:before{inset:5px}#stage{height:150px}#sleigh{font-size:52px}}
@@ -49,6 +50,7 @@ footer{text-align:center;color:#c8e8d5;font:12px Arial;padding:0 15px 25px;line-
 <div id="countdown"></div>
 <div id="result"><div class="label">YOUR SECRET SANTA PERSON IS</div><div id="winner"></div><div id="verse"></div>🎄 Merry Christmas! 🎄</div>
 <div id="status" aria-live="polite"></div>
+<a id="setupLink" href="https://github.com/YogeshKomre/Santa_Secret_Hai/actions/workflows/setup-supabase.yml" target="_blank" rel="noopener noreferrer">Open Automatic SQL Setup</a>
 </main>
 <footer>Made with Christmas magic • Draws are shared across devices.<br>PINs add a check, but 4-digit PINs are not strong identity verification.<br>Turn on music with the top-right button (your browser may require a tap).</footer>
 <script>
@@ -88,12 +90,18 @@ const selectedEmployeeKey="secretSantaEmployee_v1";
 names.forEach(n=>{let o=document.createElement("option");o.value=n;o.textContent=n;$("employee").appendChild(o)});
 function exactName(v){return names.find(n=>key(n)===key(v))}
 function setStatus(t){$("status").textContent=t}
+function showSetupLink(show){$("setupLink").style.display=show?"block":"none"}
 function confetti(){for(let i=0;i<65;i++){let e=document.createElement("i");e.className="confetti";e.textContent=["❄","✦","🎊","✧"][i%4];e.style.left=Math.random()*100+"vw";e.style.animationDelay=Math.random()*1.2+"s";e.style.fontSize=(12+Math.random()*17)+"px";$("snow").appendChild(e);setTimeout(()=>e.remove(),4300)}}
 async function callRpc(functionName,person,pin){
  if(SUPABASE_URL.includes("YOUR_PROJECT_ID")||SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY"))throw new Error("Set your Supabase project URL and anon key in index.html before publishing.");
  const response=await fetch(`${SUPABASE_URL.replace(/\/$/,"")}/rest/v1/rpc/${functionName}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${SUPABASE_ANON_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({p_employee_name:person,p_employee_pin:pin})});
  let data;try{data=await response.json()}catch{throw new Error("Supabase returned an unreadable response.")}
- if(!response.ok)throw new Error(data.message||"The shared draw database could not complete your request.");
+ if(!response.ok){
+  if(data.code==="PGRST202"||/function .* in the schema cache/i.test(data.message||"")){
+   throw new Error("Database setup is incomplete. Run Secret_Santa_Supabase_Database.sql once in the Supabase SQL Editor, then wait a minute and retry.");
+  }
+  throw new Error(data.message||"The shared draw database could not complete your request.");
+ }
  return data;
 }
 async function lookupDraw(person,pin){const result=await callRpc("get_secret_santa_draw",person,pin);return result[0]||null}
@@ -115,6 +123,7 @@ async function checkSelectedEmployee(){
  $("result").style.display="none";
  $("countdown").textContent="";
  $("startBtn").disabled=false;
+ showSetupLink(false);
  if(!person){setStatus("");return}
  localStorage.setItem(selectedEmployeeKey,person);
  const pin=$("employeePin").value.trim();
@@ -125,7 +134,7 @@ async function checkSelectedEmployee(){
   if(version!==lookupVersion)return;
   if(draw)showResult(person,draw.receiver_name,true);
   else setStatus("");
- }catch(error){if(version===lookupVersion)setStatus(error.message)}
+ }catch(error){if(version===lookupVersion){setStatus(error.message);showSetupLink(/database setup is incomplete/i.test(error.message))}}
 }
 let audioCtx=null, musicTimer=null, musicOn=false;
 function music(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume();musicOn=!musicOn;$("musicBtn").textContent=musicOn?"♫ Music: On":"♫ Music: Off";if(musicOn){let notes=[523,659,784,659,587,698,880,698];let i=0;musicTimer=setInterval(()=>{if(!musicOn)return;let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type="sine";o.frequency.value=notes[i++%notes.length];g.gain.setValueAtTime(.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.055,audioCtx.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+.42);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.44)},480)}else clearInterval(musicTimer)}
@@ -136,6 +145,7 @@ $("startBtn").addEventListener("click",async()=>{
  const person=exactName($("employee").value);
  const pin=$("employeePin").value.trim();
  $("result").style.display="none";
+ showSetupLink(false);
  if(!person){setStatus("Please choose your own full name from the list.");return}
  if(!/^\d{4}$/.test(pin)){setStatus("Please enter your 4-digit PIN.");return}
  lookupVersion++;
@@ -160,6 +170,7 @@ $("startBtn").addEventListener("click",async()=>{
   $("countdown").textContent="";
   $("startBtn").disabled=false;
   setStatus(error.message);
+  showSetupLink(/database setup is incomplete/i.test(error.message));
  }
  $("employee").disabled=false;
  $("employeePin").disabled=false;

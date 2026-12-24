@@ -5,6 +5,12 @@ SETUP
 2. In Supabase Dashboard -> SQL Editor, run Secret_Santa_Supabase_Database.sql.
    This installs the employee roster, protected tables, and server-side RPCs that
    validate names and save draws atomically.
+   Rerun this SQL file after any database/RPC setup change; it explicitly replaces
+   the draw functions and requests a PostgREST schema-cache reload.
+   Phone setup: add SUPABASE_ACCESS_TOKEN in repository Settings -> Secrets and
+   variables -> Actions, then open
+   https://github.com/YogeshKomre/Santa_Secret_Hai/actions/workflows/setup-supabase.yml
+   and press Run workflow. This automatically executes the SQL file.
 3. If the existing employee table has a plaintext `pin` column, the updated SQL
    automatically hashes those PINs and drops the plaintext column. If it does
    not, set each employee's PIN hash in Supabase before participants use the
