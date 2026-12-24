@@ -2,8 +2,6 @@
 -- Run this entire file in Supabase Dashboard -> SQL Editor -> New query -> Run.
 -- This creates a shared draw pool for all devices using the same Supabase project.
 
-create extension if not exists pgcrypto with schema extensions;
-
 create table if not exists public.secret_santa_employees (
   id bigint generated always as identity primary key,
   employee_name text not null,
