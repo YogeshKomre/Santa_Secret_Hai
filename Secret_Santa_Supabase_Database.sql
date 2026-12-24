@@ -2,11 +2,17 @@
 -- Run this entire file in Supabase Dashboard -> SQL Editor -> New query -> Run.
 -- This creates a shared draw pool for all devices using the same Supabase project.
 
+create extension if not exists pgcrypto with schema extensions;
+
 create table if not exists public.secret_santa_employees (
   id bigint generated always as identity primary key,
   employee_name text not null,
-  normalized_name text generated always as (lower(trim(employee_name))) stored unique
+  normalized_name text generated always as (lower(trim(employee_name))) stored unique,
+  pin_hash text
 );
+
+alter table public.secret_santa_employees
+  add column if not exists pin_hash text;
 
 create table if not exists public.secret_santa_draws (
   id bigint generated always as identity primary key,
@@ -44,6 +50,31 @@ insert into public.secret_santa_employees (employee_name) values
 ('Jyoti shivanoor')
 on conflict (normalized_name) do nothing;
 
+-- Migrate an existing plaintext PIN column to bcrypt hashes, then remove it.
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'secret_santa_employees'
+      and column_name = 'pin'
+  ) then
+    execute $migration$
+      update public.secret_santa_employees
+      set pin_hash = extensions.crypt(pin::text, extensions.gen_salt('bf'))
+      where pin_hash is null and pin is not null
+    $migration$;
+
+    execute 'alter table public.secret_santa_employees drop column pin';
+  end if;
+end;
+$$;
+
+-- Remove the name-only RPCs so existing deployments cannot bypass PIN checks.
+drop function if exists public.draw_secret_santa(text);
+drop function if exists public.get_secret_santa_draw(text);
+
 -- Row-level security prevents direct table access from the public browser key.
 alter table public.secret_santa_employees enable row level security;
 alter table public.secret_santa_draws enable row level security;
@@ -52,7 +83,7 @@ revoke all on public.secret_santa_employees from anon, authenticated;
 revoke all on public.secret_santa_draws from anon, authenticated;
 
 -- Atomic draw: simultaneous users cannot receive the same recipient.
-create or replace function public.draw_secret_santa(p_employee_name text)
+create or replace function public.draw_secret_santa(p_employee_name text, p_employee_pin text)
 returns table (giver_name text, receiver_name text, already_drawn boolean)
 language plpgsql
 security definer
@@ -73,8 +104,16 @@ begin
   from public.secret_santa_employees e
   where e.normalized_name = lower(trim(p_employee_name));
 
-  if v_giver_id is null then
-    raise exception 'Name not found. Enter your full name exactly as listed.';
+  if v_giver_id is null
+     or p_employee_pin !~ '^[0-9]{4}$'
+     or not exists (
+       select 1
+       from public.secret_santa_employees e
+       where e.id = v_giver_id
+         and e.pin_hash is not null
+         and e.pin_hash = extensions.crypt(p_employee_pin, e.pin_hash)
+     ) then
+    raise exception 'Name or PIN is incorrect.';
   end if;
 
   -- Repeated request by the same employee returns their original match.
@@ -142,12 +181,11 @@ begin
 end;
 $$;
 
-revoke all on function public.draw_secret_santa(text) from public;
-grant execute on function public.draw_secret_santa(text) to anon, authenticated;
+revoke all on function public.draw_secret_santa(text, text) from public;
+grant execute on function public.draw_secret_santa(text, text) to anon, authenticated;
 
--- Read only the requesting employee's existing draw by the supplied roster name.
--- This does not create a draw and does not prove the caller is that employee.
-create or replace function public.get_secret_santa_draw(p_employee_name text)
+-- Read only an existing draw after validating the employee name and PIN.
+create or replace function public.get_secret_santa_draw(p_employee_name text, p_employee_pin text)
 returns table (giver_name text, receiver_name text)
 language plpgsql
 security definer
@@ -162,8 +200,16 @@ begin
   from public.secret_santa_employees e
   where e.normalized_name = lower(trim(p_employee_name));
 
-  if v_giver_id is null then
-    raise exception 'Name not found. Choose a full name from the employee list.';
+  if v_giver_id is null
+     or p_employee_pin !~ '^[0-9]{4}$'
+     or not exists (
+       select 1
+       from public.secret_santa_employees e
+       where e.id = v_giver_id
+         and e.pin_hash is not null
+         and e.pin_hash = extensions.crypt(p_employee_pin, e.pin_hash)
+     ) then
+    raise exception 'Name or PIN is incorrect.';
   end if;
 
   return query
@@ -174,8 +220,8 @@ begin
 end;
 $$;
 
-revoke all on function public.get_secret_santa_draw(text) from public;
-grant execute on function public.get_secret_santa_draw(text) to anon, authenticated;
+revoke all on function public.get_secret_santa_draw(text, text) from public;
+grant execute on function public.get_secret_santa_draw(text, text) to anon, authenticated;
 
 -- Optional: check progress in the Supabase SQL Editor (do not expose this query to participants).
 -- select count(*) as total_employees from public.secret_santa_employees;

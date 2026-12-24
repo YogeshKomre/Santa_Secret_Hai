@@ -41,15 +41,16 @@ footer{text-align:center;color:#c8e8d5;font:12px Arial;padding:0 15px 25px;line-
 <header><div class="eyebrow">A little magic • A lot of surprises</div><h1>🎄 Secret Santa 🎅</h1><p class="subtitle">One name. One surprise. One magical Christmas moment!<br>Ho ho ho… let the gifting magic begin.</p><div class="lights" id="lights"></div></header>
 <main class="panel">
 <h2>🎁 Find Your Secret Santa Match</h2>
-<p class="hint">Choose your own full name, then press the golden button.<br>Santa will fly for 15 seconds before revealing your person!</p>
+<p class="hint">Choose your full name and enter your personal 4-digit PIN.<br>Santa will fly for 15 seconds before revealing your person!</p>
 <select id="employee" aria-label="Choose your full name"><option value="">Choose your full name…</option></select>
+<div><input id="employeePin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="Enter your 4-digit PIN" aria-label="Enter your 4-digit PIN"></div>
 <div><button id="startBtn">🎅 SPIN THE MAGIC WHEEL</button></div>
 <div id="stage"><div class="moon"></div><span class="star" style="left:15%;top:25%">✦</span><span class="star" style="left:48%;top:18%">✧</span><span class="star" style="left:75%;top:65%">✦</span><div id="sleigh">🎅🏻🛷🦌🦌</div></div>
 <div id="countdown"></div>
 <div id="result"><div class="label">YOUR SECRET SANTA PERSON IS</div><div id="winner"></div><div id="verse"></div>🎄 Merry Christmas! 🎄</div>
 <div id="status" aria-live="polite"></div>
 </main>
-<footer>Made with Christmas magic • Draws are shared across devices.<br>Name-only access cannot verify identity; anyone who knows a name may draw for that employee.<br>Turn on music with the top-right button (your browser may require a tap).</footer>
+<footer>Made with Christmas magic • Draws are shared across devices.<br>PINs add a check, but 4-digit PINs are not strong identity verification.<br>Turn on music with the top-right button (your browser may require a tap).</footer>
 <script>
 const names=["Yogesh komre","charushila more","rohan ahire","arfat shemle","snehal mistry","aarti sawant","dhanshree kamble","durgesh rathod","vishal naik","rohit solanki","ashfaque","Wilson fernandes","Premnath Upadhyay","Lakhi Momin","Vicky daptari","Komal vishwakarma","Akash gurav","Sagar gandge","Vignesh Reddi","Owaise shaikh","Rehan shaikh","Vijay Mahato","Shoib shaikh","Aniket gaikwad","Jyoti shivanoor"];
 const lines={
@@ -88,15 +89,15 @@ names.forEach(n=>{let o=document.createElement("option");o.value=n;o.textContent
 function exactName(v){return names.find(n=>key(n)===key(v))}
 function setStatus(t){$("status").textContent=t}
 function confetti(){for(let i=0;i<65;i++){let e=document.createElement("i");e.className="confetti";e.textContent=["❄","✦","🎊","✧"][i%4];e.style.left=Math.random()*100+"vw";e.style.animationDelay=Math.random()*1.2+"s";e.style.fontSize=(12+Math.random()*17)+"px";$("snow").appendChild(e);setTimeout(()=>e.remove(),4300)}}
-async function callRpc(functionName,person){
+async function callRpc(functionName,person,pin){
  if(SUPABASE_URL.includes("YOUR_PROJECT_ID")||SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY"))throw new Error("Set your Supabase project URL and anon key in index.html before publishing.");
- const response=await fetch(`${SUPABASE_URL.replace(/\/$/,"")}/rest/v1/rpc/${functionName}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${SUPABASE_ANON_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({p_employee_name:person})});
+ const response=await fetch(`${SUPABASE_URL.replace(/\/$/,"")}/rest/v1/rpc/${functionName}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${SUPABASE_ANON_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({p_employee_name:person,p_employee_pin:pin})});
  let data;try{data=await response.json()}catch{throw new Error("Supabase returned an unreadable response.")}
  if(!response.ok)throw new Error(data.message||"The shared draw database could not complete your request.");
  return data;
 }
-async function lookupDraw(person){const result=await callRpc("get_secret_santa_draw",person);return result[0]||null}
-async function createDraw(person){const result=await callRpc("draw_secret_santa",person);if(!result[0])throw new Error("The shared draw database returned no draw.");return result[0]}
+async function lookupDraw(person,pin){const result=await callRpc("get_secret_santa_draw",person,pin);return result[0]||null}
+async function createDraw(person,pin){const result=await callRpc("draw_secret_santa",person,pin);if(!result[0])throw new Error("The shared draw database returned no draw.");return result[0]}
 function showResult(person,recipient,alreadyDrawn){
  const pk=key(person);
  $("winner").textContent=recipient;
@@ -116,9 +117,11 @@ async function checkSelectedEmployee(){
  $("startBtn").disabled=false;
  if(!person){setStatus("");return}
  localStorage.setItem(selectedEmployeeKey,person);
+ const pin=$("employeePin").value.trim();
+ if(!/^\d{4}$/.test(pin)){setStatus("Enter your 4-digit PIN to check your saved draw.");return}
  setStatus("Checking your saved draw…");
  try{
-  const draw=await lookupDraw(person);
+  const draw=await lookupDraw(person,pin);
   if(version!==lookupVersion)return;
   if(draw)showResult(person,draw.receiver_name,true);
   else setStatus("");
@@ -127,13 +130,16 @@ async function checkSelectedEmployee(){
 let audioCtx=null, musicTimer=null, musicOn=false;
 function music(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume();musicOn=!musicOn;$("musicBtn").textContent=musicOn?"♫ Music: On":"♫ Music: Off";if(musicOn){let notes=[523,659,784,659,587,698,880,698];let i=0;musicTimer=setInterval(()=>{if(!musicOn)return;let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type="sine";o.frequency.value=notes[i++%notes.length];g.gain.setValueAtTime(.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.055,audioCtx.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+.42);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.44)},480)}else clearInterval(musicTimer)}
 $("musicBtn").addEventListener("click",music);
- $("employee").addEventListener("change",checkSelectedEmployee);
+$("employee").addEventListener("change",()=>{$("employeePin").value="";checkSelectedEmployee()});
+$("employeePin").addEventListener("input",checkSelectedEmployee);
 $("startBtn").addEventListener("click",async()=>{
  const person=exactName($("employee").value);
+ const pin=$("employeePin").value.trim();
  $("result").style.display="none";
  if(!person){setStatus("Please choose your own full name from the list.");return}
+ if(!/^\d{4}$/.test(pin)){setStatus("Please enter your 4-digit PIN.");return}
  lookupVersion++;
- $("startBtn").disabled=true;$("employee").disabled=true;$("sleigh").classList.add("fly");
+ $("startBtn").disabled=true;$("employee").disabled=true;$("employeePin").disabled=true;$("sleigh").classList.add("fly");
  setStatus("Ho ho ho! Get ready for your Christmas surprise…");
  const animation=new Promise(resolve=>{
   const started=performance.now(),duration=15000;
@@ -145,7 +151,7 @@ $("startBtn").addEventListener("click",async()=>{
   },100);
  });
  try{
-  const [draw]=await Promise.all([createDraw(person),animation]);
+  const [draw]=await Promise.all([createDraw(person,pin),animation]);
   $("sleigh").classList.remove("fly");
   showResult(person,draw.receiver_name,draw.already_drawn);
  }catch(error){
@@ -156,6 +162,7 @@ $("startBtn").addEventListener("click",async()=>{
   setStatus(error.message);
  }
  $("employee").disabled=false;
+ $("employeePin").disabled=false;
 });
 const savedEmployee=localStorage.getItem(selectedEmployeeKey);
 if(savedEmployee&&names.includes(savedEmployee)){$("employee").value=savedEmployee;checkSelectedEmployee()}
