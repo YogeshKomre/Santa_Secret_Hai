@@ -1,13 +1,18 @@
-SECRET SANTA - Single-Device Browser App
+SECRET SANTA - Shareable Browser App
 
-Open index.html directly or publish the repository with GitHub Pages.
-No Supabase project, database, API keys, secrets, or PINs are required.
+No Supabase, Firebase project, database, API keys, or login are required.
+Publish index.html with GitHub Pages or another static HTTPS host.
 
-USAGE
-1. Each person opens the app on the same browser/device.
-2. Choose a full name and press the spin button.
-3. The app creates one complete random assignment where no person receives
-   themselves and every recipient is assigned only once.
-4. The assignments are saved in that browser's local storage.
-5. Reopening or reselecting a name restores its existing assignment.
-6. Clearing browser site data removes the saved assignments and allows a new draw.
+HOW TO SHARE A DRAW
+1. Open the published app and choose your own name.
+2. Press the spin button. The app creates one complete random draw and puts
+   it in the page URL.
+3. Use "Share this draw link" and send that same link to everyone.
+4. Each person opens the link, chooses their own name, and sees the same
+   assigned recipient on any device.
+
+The shared draw is carried in the URL fragment. Keep and share the generated
+link; opening the plain site URL starts a separate new draw. Anyone with the
+shared link can inspect or change the full draw, so this is not private.
+
+Every person receives one different recipient, and nobody receives themselves.

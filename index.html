@@ -31,6 +31,7 @@ button:hover{transform:translateY(-2px)}button:disabled{opacity:.55;cursor:not-a
 #countdown{font-size:28px;color:var(--gold);font-weight:bold;min-height:36px}
 #result{display:none;margin:18px auto 2px;padding:20px 12px;border-radius:16px;background:linear-gradient(135deg,#fff6d7,#f4d58a);color:#183d2d;box-shadow:0 8px 25px #0004}
 #result .label{font: bold 11px Arial;letter-spacing:3px;color:#8c3a22}#winner{font-size:clamp(30px,7vw,46px);font-weight:bold;margin:8px 0;color:#a21d28}#verse{font-size:18px;line-height:1.5;font-style:italic}
+#shareControls{display:none;margin:14px auto 0}#shareLink{margin-top:10px;width:100%;font-size:12px}
 #status{min-height:24px;color:#ffe7a1;font:13px Arial;margin-top:12px}
 footer{text-align:center;color:#c8e8d5;font:12px Arial;padding:0 15px 25px;line-height:1.6}
 .confetti{position:fixed;top:-20px;z-index:9;pointer-events:none;animation:confetti 3s linear forwards}@keyframes confetti{to{transform:translateY(110vh) rotate(720deg);opacity:0}}
@@ -46,10 +47,10 @@ footer{text-align:center;color:#c8e8d5;font:12px Arial;padding:0 15px 25px;line-
 <div><button id="startBtn">🎅 SPIN THE MAGIC WHEEL</button></div>
 <div id="stage"><div class="moon"></div><span class="star" style="left:15%;top:25%">✦</span><span class="star" style="left:48%;top:18%">✧</span><span class="star" style="left:75%;top:65%">✦</span><div id="sleigh">🎅🏻🛷🦌🦌</div></div>
 <div id="countdown"></div>
-<div id="result"><div class="label">YOUR SECRET SANTA PERSON IS</div><div id="winner"></div><div id="verse"></div>🎄 Merry Christmas! 🎄</div>
+<div id="result"><div class="label">YOUR SECRET SANTA PERSON IS</div><div id="winner"></div><div id="verse"></div>🎄 Merry Christmas! 🎄<div id="shareControls"><button id="shareBtn" type="button">🔗 Share this draw link</button><input id="shareLink" readonly aria-label="Shared draw link"></div></div>
 <div id="status" aria-live="polite"></div>
 </main>
-<footer>Made with Christmas magic • Draws stay on this device.<br>Every person gets one different recipient.<br>Turn on music with the top-right button (your browser may require a tap).</footer>
+<footer>Made with Christmas magic • Share one generated link with everyone.<br>Every person gets one different recipient. The link contains the full draw.<br>Turn on music with the top-right button (your browser may require a tap).</footer>
 <script>
 const names=["Yogesh komre","charushila more","rohan ahire","arfat shemle","snehal mistry","aarti sawant","dhanshree kamble","durgesh rathod","vishal naik","rohit solanki","ashfaque","Wilson fernandes","Premnath Upadhyay","Lakhi Momin","Vicky daptari","Komal vishwakarma","Akash gurav","Sagar gandge","Vignesh Reddi","Owaise shaikh","Rehan shaikh","Vijay Mahato","Shoib shaikh","Aniket gaikwad","Jyoti shivanoor"];
 const lines={
@@ -82,7 +83,8 @@ const lines={
 const key=s=>s.trim().toLocaleLowerCase();
 const $=id=>document.getElementById(id);
 const selectedEmployeeKey="secretSantaEmployee_v1";
-const assignmentsKey="secretSantaAssignments_v1";
+let sharedAssignments=null;
+let invalidSharedDraw=false;
 names.forEach(n=>{let o=document.createElement("option");o.value=n;o.textContent=n;$("employee").appendChild(o)});
 function exactName(v){return names.find(n=>key(n)===key(v))}
 function setStatus(t){$("status").textContent=t}
@@ -94,13 +96,24 @@ function showResult(person,recipient,alreadyDrawn){
  $("result").style.display="block";
  $("countdown").textContent="✨ Surprise! ✨";
  $("startBtn").disabled=alreadyDrawn;
- setStatus(alreadyDrawn?"Your draw is already complete. Your match stays the same—no repeat draw.":"Your draw is saved on this device.");
+ setStatus(alreadyDrawn?"Your match is in the shared draw link.":"Draw created! Share the link below with everyone.");
+ $("shareControls").style.display="block";
+ $("shareLink").value=window.location.href;
  confetti();
 }
-function loadAssignments(){
- try{return JSON.parse(localStorage.getItem(assignmentsKey)||"{}")}catch{return {}}
+function loadSharedDraw(){
+ const token=new URLSearchParams(window.location.hash.slice(1)).get("draw");
+ if(!token)return;
+ try{
+  const padded=token.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-token.length%4)%4);
+  const assignments=JSON.parse(atob(padded));
+  if(!validAssignments(assignments))throw new Error("Invalid draw");
+  sharedAssignments=assignments;
+ }catch{
+  invalidSharedDraw=true;
+  setStatus("This shared draw link is invalid. Ask the organizer for a new link.");
+ }
 }
-function saveAssignments(assignments){localStorage.setItem(assignmentsKey,JSON.stringify(assignments))}
 function shuffle(items){
  const copy=[...items];
  for(let i=copy.length-1;i>0;i--){
@@ -120,13 +133,19 @@ function createLocalAssignments(){
  }
  throw new Error("Could not create a valid draw.");
 }
+function validAssignments(assignments){
+ if(!assignments||typeof assignments!=="object")return false;
+ const recipients=names.map(person=>assignments[key(person)]);
+ return recipients.every((recipient,i)=>names.includes(recipient)&&key(recipient)!==key(names[i]))&&new Set(recipients.map(key)).size===names.length;
+}
 function getOrCreateDraw(person){
- let assignments=loadAssignments();
+ if(invalidSharedDraw)throw new Error("This shared draw link is invalid. Ask the organizer for a new link.");
  const giverKey=key(person);
- if(assignments[giverKey])return {receiver_name:assignments[giverKey],already_drawn:true};
- assignments=createLocalAssignments();
- saveAssignments(assignments);
- return {receiver_name:assignments[giverKey],already_drawn:false};
+ if(sharedAssignments)return {receiver_name:sharedAssignments[giverKey],already_drawn:true};
+ sharedAssignments=createLocalAssignments();
+ const token=btoa(JSON.stringify(sharedAssignments)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+ window.history.replaceState(null,"",window.location.pathname+window.location.search+"#draw="+token);
+ return {receiver_name:sharedAssignments[giverKey],already_drawn:false};
 }
 function checkSelectedEmployee(){
  const person=exactName($("employee").value);
@@ -134,10 +153,21 @@ function checkSelectedEmployee(){
  $("countdown").textContent="";
  $("startBtn").disabled=false;
  if(!person){setStatus("");return}
- localStorage.setItem(selectedEmployeeKey,person);
- const assignments=loadAssignments();
- if(assignments[key(person)])showResult(person,assignments[key(person)],true);
- else setStatus("");
+ try{localStorage.setItem(selectedEmployeeKey,person)}catch{}
+ $("shareControls").style.display="none";
+ if(sharedAssignments)showResult(person,sharedAssignments[key(person)],true);
+ else if(!invalidSharedDraw)setStatus("No shared draw yet. Spin once to create it, then share the link.");
+}
+async function shareDrawLink(){
+ const url=$("shareLink").value;
+ try{
+  if(navigator.share)await navigator.share({title:"Secret Santa draw",text:"Choose your name to reveal your match.",url});
+  else{await navigator.clipboard.writeText(url);setStatus("Shared link copied. Send the same link to everyone.");}
+ }catch(error){
+  if(error.name==="AbortError")return;
+  $("shareLink").focus();$("shareLink").select();
+  setStatus("Copy the selected link and send it to everyone.");
+ }
 }
 let audioCtx=null, musicTimer=null, musicOn=false;
 function music(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume();musicOn=!musicOn;$("musicBtn").textContent=musicOn?"♫ Music: On":"♫ Music: Off";if(musicOn){let notes=[523,659,784,659,587,698,880,698];let i=0;musicTimer=setInterval(()=>{if(!musicOn)return;let o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type="sine";o.frequency.value=notes[i++%notes.length];g.gain.setValueAtTime(.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.055,audioCtx.currentTime+.03);g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+.42);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.44)},480)}else clearInterval(musicTimer)}
@@ -146,8 +176,7 @@ function spin(){
  const person=exactName($("employee").value);
  $("result").style.display="none";
  if(!person){setStatus("Please choose your own full name from the list.");return}
- const existing=loadAssignments()[key(person)];
- if(existing){showResult(person,existing,true);return}
+ if(invalidSharedDraw){setStatus("This shared draw link is invalid. Ask the organizer for a new link.");return}
  $("startBtn").disabled=true;$("employee").disabled=true;$("sleigh").classList.add("fly");
  setStatus("Ho ho ho! Get ready for your Christmas surprise…");
  const animation=new Promise(resolve=>{
@@ -159,24 +188,27 @@ function spin(){
    if(remain===0){clearInterval(timer);resolve()}
   },100);
  });
- animation.then(()=>{
-  try{
-   const draw=getOrCreateDraw(person);
+ animation.then(()=>getOrCreateDraw(person)).then(draw=>{
   $("sleigh").classList.remove("fly");
   showResult(person,draw.receiver_name,draw.already_drawn);
-  }catch(error){
-   $("sleigh").classList.remove("fly");
-   $("countdown").textContent="";
-   $("startBtn").disabled=false;
-   setStatus(error.message);
-  }
- $("employee").disabled=false;
+  $("employee").disabled=false;
+ }).catch(error=>{
+  $("sleigh").classList.remove("fly");
+  $("countdown").textContent="";
+  $("startBtn").disabled=false;
+  $("employee").disabled=false;
+  setStatus(error.message);
  });
 }
 $("employee").addEventListener("change",checkSelectedEmployee);
 $("startBtn").addEventListener("click",spin);
-const savedEmployee=localStorage.getItem(selectedEmployeeKey);
+$("shareBtn").addEventListener("click",shareDrawLink);
+let savedEmployee="";
+try{savedEmployee=localStorage.getItem(selectedEmployeeKey)||""}catch{}
 if(savedEmployee&&names.includes(savedEmployee)){$("employee").value=savedEmployee;checkSelectedEmployee()}
+loadSharedDraw();
+if(exactName($("employee").value))checkSelectedEmployee();
+if(!sharedAssignments&&!invalidSharedDraw)setStatus("No shared draw yet. Spin once to create it, then share the link.");
 for(let i=0;i<38;i++){let f=document.createElement("span");f.className="flake";f.textContent=["❄","❅","✧"][i%3];f.style.left=Math.random()*100+"%";f.style.animationDuration=(6+Math.random()*10)+"s";f.style.animationDelay=(-Math.random()*14)+"s";f.style.fontSize=(10+Math.random()*17)+"px";$("snow").appendChild(f)}
 for(let i=0;i<22;i++){let b=document.createElement("span");b.className="bulb";$("lights").appendChild(b)}
 </script></body></html> 
